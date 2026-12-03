@@ -3,12 +3,16 @@ const { generateClientTokenFromReadWriteToken } = require('@vercel/blob/client')
 const { del } = require('@vercel/blob')
 const { gerarCodigo, linkValido, acessoValidoAte } = require('../lib/acessoViagem')
 const { chaveCelular, formatarCelular } = require('../lib/celular')
+const drive = require('../lib/googleDrive')
 
 // Tipos de arquivo aceitos na galeria. HEIC é o formato padrão da câmera do
 // iPhone; MOV é o vídeo do iPhone.
 const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 const TIPOS_VIDEO = ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp']
 const TAMANHO_MAXIMO = 200 * 1024 * 1024 // 200 MB — vídeo de celular de poucos minutos
+// Vídeo que vai pro Google Drive da ONG: cabe bem mais. 1 GB ≈ 8 a 10 min de
+// vídeo de celular em Full HD.
+const TAMANHO_MAXIMO_DRIVE = 1024 * 1024 * 1024
 const LIMITE_LEGENDA = 300
 
 const ehAdmin = (usuario) => usuario.papel === 'ADMIN'
@@ -184,6 +188,7 @@ const listarMidias = comErro(async (req, res) => {
     legenda: m.legenda,
     criadoEm: m.criadoEm,
     autor: m.autor,
+    driveId: m.driveId,
     nota: admin || m.autorId === req.usuario.id ? m.nota : undefined,
     podeApagar: admin || m.autorId === req.usuario.id
   })))
@@ -215,6 +220,14 @@ const tokenDeUpload = comErro(async (req, res) => {
   const viagem = await carregarViagem(req, res)
   if (!viagem) return
 
+  // Vídeo vai pro Google Drive da ONG quando ele está conectado (o Blob
+  // gratuito tem pouco espaço). Foto continua no Blob: é pequena e a galeria
+  // mostra mais rápido.
+  const tipoPedido = String(req.body?.contentType || '').toLowerCase()
+  if (TIPOS_VIDEO.includes(tipoPedido) && (await drive.conectado()).conectado) {
+    return iniciarVideoNoDrive(req, res, viagem, tipoPedido)
+  }
+
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return res.status(503).json({ erro: 'O envio de fotos ainda não foi configurado. Avise a coordenação.' })
   }
@@ -233,8 +246,104 @@ const tokenDeUpload = comErro(async (req, res) => {
     validUntil: Date.now() + 60 * 60 * 1000
   })
 
-  res.json({ token, pathname, tamanhoMaximo: TAMANHO_MAXIMO })
+  res.json({ destino: 'blob', token, pathname, tamanhoMaximo: TAMANHO_MAXIMO })
 })
+
+const extensaoDoVideo = (contentType, nome) => {
+  const doNome = String(nome || '').match(/\.([a-z0-9]{2,4})$/i)?.[1]
+  if (doNome) return doNome.toLowerCase()
+  return { 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/3gpp': '3gp' }[contentType] || 'mp4'
+}
+
+// Nome do arquivo no Drive: legível pra coordenação ("Maria Silva - 28-11
+// 10h32") e único (o sufixo aleatório), porque é por ele que a API acha o
+// vídeo se o navegador não conseguir ler a resposta do Google.
+const nomeNoDrive = (pessoa, contentType, nomeOriginal) => {
+  const agora = new Date().toLocaleString('pt-BR', {
+    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+  }).replace(/\//g, '-').replace(', ', ' ').replace(':', 'h')
+  const sufixo = Math.random().toString(36).slice(2, 7)
+  return `${pessoa} - ${agora} ${sufixo}.${extensaoDoVideo(contentType, nomeOriginal)}`
+}
+
+const respostaErroDrive = (res, erro) => {
+  if (erro instanceof drive.ErroDrive) {
+    const mensagem = /coordenação/.test(erro.message) ? erro.message : `${erro.message} Avise a coordenação.`
+    return res.status(503).json({ erro: mensagem })
+  }
+  throw erro
+}
+
+const iniciarVideoNoDrive = async (req, res, viagem, contentType) => {
+  const tamanho = Number(req.body?.tamanho)
+  if (!Number.isFinite(tamanho) || tamanho <= 0) return res.status(400).json({ erro: 'Tamanho do vídeo inválido' })
+  if (tamanho > TAMANHO_MAXIMO_DRIVE) {
+    return res.status(400).json({ erro: 'Esse vídeo é grande demais (o máximo é 1 GB). Envie um vídeo mais curto.' })
+  }
+
+  try {
+    const pessoa = await prisma.usuario.findUnique({ where: { id: req.usuario.id }, select: { nome: true } })
+    const pastaId = await drive.garantirPasta(viagem)
+    const nomeArquivo = nomeNoDrive(pessoa?.nome || 'Participante', contentType, req.body?.nome)
+    const sessao = await drive.iniciarEnvio({
+      pastaId,
+      nome: nomeArquivo,
+      contentType,
+      tamanho,
+      origem: req.headers.origin,
+      usuarioId: req.usuario.id,
+      viagemId: viagem.id
+    })
+    res.json({ destino: 'drive', sessao, nomeArquivo, tamanhoMaximo: TAMANHO_MAXIMO_DRIVE })
+  } catch (erro) {
+    respostaErroDrive(res, erro)
+  }
+}
+
+// Depois que o vídeo chegou no Drive: confere que é desta pessoa e desta
+// viagem (as marcas gravadas ao abrir o envio), libera pra quem tem o link e
+// põe na galeria.
+const registrarVideoDoDrive = async (req, res, viagem) => {
+  if (!viagem.driveFolderId) return res.status(400).json({ erro: 'Vídeo não encontrado' })
+  try {
+    const driveId = textoOuNulo(req.body.driveId)
+    const nomeArquivo = textoOuNulo(req.body.nomeArquivo)
+    const arquivo = driveId
+      ? await drive.buscarArquivo(driveId)
+      : nomeArquivo && await drive.buscarPorNome(viagem.driveFolderId, nomeArquivo)
+
+    const marcas = arquivo?.appProperties || {}
+    const valido = arquivo && !arquivo.trashed &&
+      (arquivo.parents || []).includes(viagem.driveFolderId) &&
+      marcas.conectaUsuarioId === req.usuario.id &&
+      marcas.conectaViagemId === String(viagem.id)
+    if (!valido) return res.status(400).json({ erro: 'Vídeo não encontrado no Drive' })
+
+    const jaExiste = await prisma.viagemMidia.findFirst({ where: { viagemId: viagem.id, driveId: arquivo.id } })
+    if (jaExiste) return res.status(200).json({ ...jaExiste, podeApagar: true })
+
+    const legenda = textoOuNulo(req.body.legenda)
+    if (legenda && legenda.length > LIMITE_LEGENDA) {
+      return res.status(400).json({ erro: `A legenda pode ter até ${LIMITE_LEGENDA} letras` })
+    }
+
+    await drive.tornarPublico(arquivo.id)
+    const midia = await prisma.viagemMidia.create({
+      data: {
+        viagemId: viagem.id,
+        autorId: req.usuario.id,
+        tipo: 'VIDEO',
+        url: `https://drive.google.com/file/d/${arquivo.id}/preview`,
+        driveId: arquivo.id,
+        legenda
+      },
+      include: { autor: { select: selecionarPessoa } }
+    })
+    res.status(201).json({ ...midia, podeApagar: true })
+  } catch (erro) {
+    respostaErroDrive(res, erro)
+  }
+}
 
 // Depois que o arquivo subiu, o navegador registra o link aqui. Conferimos que
 // o link é da nossa loja e da pasta desta pessoa nesta viagem — senão daria
@@ -246,6 +355,9 @@ const registrarMidia = comErro(async (req, res) => {
   const { url, tipo } = req.body || {}
   if (!['FOTO', 'VIDEO'].includes(tipo)) {
     return res.status(400).json({ erro: 'Tipo inválido' })
+  }
+  if (tipo === 'VIDEO' && (req.body.driveId || req.body.nomeArquivo)) {
+    return registrarVideoDoDrive(req, res, viagem)
   }
 
   let endereco
@@ -289,12 +401,13 @@ const apagarMidia = comErro(async (req, res) => {
   }
 
   await prisma.viagemMidia.delete({ where: { id: midia.id } })
-  // Apaga o arquivo da loja também. Se falhar, o registro já saiu da galeria;
-  // fica só um arquivo órfão, que não aparece pra ninguém.
+  // Apaga o arquivo também (do Drive ou do Blob). Se falhar, o registro já
+  // saiu da galeria; fica só um arquivo órfão, que não aparece pra ninguém.
   try {
-    await del(midia.url)
+    if (midia.driveId) await drive.apagar(midia.driveId)
+    else await del(midia.url)
   } catch (erro) {
-    console.error('Não foi possível apagar o arquivo do Blob', erro)
+    console.error('Não foi possível apagar o arquivo', erro)
   }
   res.json({ ok: true })
 })

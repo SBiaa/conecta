@@ -18,8 +18,14 @@ const categoriasDespesaRoutes = require('./routes/categoriasDespesa')
 const financeiroRoutes = require('./routes/financeiro')
 const viagensRoutes = require('./routes/viagens')
 const acessoViagemRoutes = require('./routes/acessoViagem')
+const integracaoGoogleRoutes = require('./routes/integracaoGoogle')
+const inativacoesRoutes = require('./routes/inativacoes')
+const { agendar: agendarInativacao } = require('./lib/inativacaoAutomatica')
 const { autenticar, autenticarViagem, exigirPapel } = require('./middlewares/auth')
 const app = express()
+// Atrás do proxy do Render: req.ip e req.protocol passam a ser os do visitante
+// (https), usados no freio do link da viagem e na volta do login do Google.
+app.set('trust proxy', 1)
 
 app.use(cors())
 // limite maior por causa da foto de perfil (base64), que passa no corpo do JSON
@@ -35,6 +41,7 @@ app.use('/posts', autenticar, postsRoutes)
 app.use('/usuarios', autenticar, exigirPapel('ADMIN'), usuariosRoutes)
 app.use('/projetos', autenticar, exigirPapel('ADMIN'), projetosRoutes)
 app.use('/matriculas', autenticar, exigirPapel('ADMIN'), matriculasRoutes)
+app.use('/inativacoes', autenticar, exigirPapel('ADMIN'), inativacoesRoutes)
 app.use('/pagamentos', autenticar, exigirPapel('ADMIN'), pagamentosRoutes)
 app.use('/produtos', autenticar, exigirPapel('ADMIN'), produtosRoutes)
 app.use('/vendas', autenticar, exigirPapel('ADMIN'), vendasRoutes)
@@ -44,6 +51,8 @@ app.use('/financeiro', autenticar, exigirPapel('ADMIN'), financeiroRoutes)
 app.use('/viagens', autenticarViagem, viagensRoutes)
 // Entrada pelo link da viagem (sem login): a pessoa digita o celular.
 app.use('/acesso-viagem', acessoViagemRoutes)
+// Conta Google da ONG pra guardar os vídeos das viagens no Drive.
+app.use('/integracoes', integracaoGoogleRoutes)
 
 app.get('/', (req, res) => {
   res.json({ mensagem: 'API Conecta funcionando!' })
@@ -52,4 +61,5 @@ app.get('/', (req, res) => {
 const PORT = process.env.PORT || 3001
 app.listen(PORT, () => {
   console.log(`run: ${PORT}`)
+  agendarInativacao()
 }) 

@@ -73,16 +73,16 @@ enum LocalDor {
 }
 
 model Usuario {
-  id                   String          @id @default(uuid())
+  id                   String             @id @default(uuid())
   nome                 String
-  cpf                  String?         @unique // dependente (criança) pode não ter CPF
+  cpf                  String?            @unique // dependente (criança) pode não ter CPF
   senha                String? // dependente não tem login: quem acessa é o responsável
-  email                String?         @unique
+  email                String?            @unique
   telefone             String?
   fotoUrl              String? // data URL (base64) da foto de perfil, já redimensionada no navegador
-  papel                Papel           @default(ASSOCIADO)
-  status               Status          @default(ATIVO)
-  criadoEm             DateTime        @default(now())
+  papel                Papel              @default(ASSOCIADO)
+  status               Status             @default(ATIVO)
+  criadoEm             DateTime           @default(now())
   cep                  String?
   logradouro           String? // a rua
   numero               String? // texto, não número — por causa de "123A", "s/n"
@@ -92,21 +92,22 @@ model Usuario {
   uf                   String? // o estado, 2 letras (SP, RJ...)
   rg                   String?
   dataNascimento       DateTime?
-  tomaMedicamento      Boolean         @default(false)
+  tomaMedicamento      Boolean            @default(false)
   qualMedicamento      String?
   matriculas           Matricula[]
-  turmasComoProfessor  Turma[]         @relation("TurmaProfessor")
-  presencasRegistradas Presenca[]      @relation("PresencaRegistradaPor")
+  turmasComoProfessor  Turma[]            @relation("TurmaProfessor")
+  presencasRegistradas Presenca[]         @relation("PresencaRegistradaPor")
   posts                Post[]
   reacoes              Reacao[]
   comentarios          Comentario[]
   compras              Venda[]
   alturaCm             Int? // altura em centimetros, pra calcular o IMC
   registrosSaude       RegistroSaude[]
-  registrosSaudeFeitos RegistroSaude[] @relation("RegistroSaudeRegistradoPor")
+  registrosSaudeFeitos RegistroSaude[]    @relation("RegistroSaudeRegistradoPor")
   avaliacoes           Avaliacao[]
-  avaliacoesFeitas     Avaliacao[]     @relation("AvaliacaoRegistradaPor")
-  pagamentosEditados   Pagamento[]     @relation("PagamentoEditadoPor")
+  avaliacoesFeitas     Avaliacao[]        @relation("AvaliacaoRegistradaPor")
+  pagamentosEditados   Pagamento[]        @relation("PagamentoEditadoPor")
+  integracoesGoogle    IntegracaoGoogle[]
 
   // Criança (ou outro dependente) cadastrada como pessoa própria, ligada ao
   // adulto responsável. Matrícula, presença e nível ficam no dependente; o
@@ -167,17 +168,18 @@ enum DiaSemana {
 }
 
 model Matricula {
-  id                Int              @id @default(autoincrement())
-  usuarioId         String
-  usuario           Usuario          @relation(fields: [usuarioId], references: [id])
-  turmasVinculadas  MatriculaTurma[]
-  frequenciaSemanal Int?
-  ativa             Boolean          @default(true)
-  dataInicio        DateTime         @default(now())
-  encerradaEm       DateTime?
-  exameMedico       ExameMedico      @default(AGUARDANDO)
-  pagamentos        Pagamento[]
-  presencas         Presenca[]
+  id                     Int                    @id @default(autoincrement())
+  usuarioId              String
+  usuario                Usuario                @relation(fields: [usuarioId], references: [id])
+  turmasVinculadas       MatriculaTurma[]
+  frequenciaSemanal      Int?
+  ativa                  Boolean                @default(true)
+  dataInicio             DateTime               @default(now())
+  encerradaEm            DateTime?
+  exameMedico            ExameMedico            @default(AGUARDANDO)
+  pagamentos             Pagamento[]
+  presencas              Presenca[]
+  inativacoesAutomaticas InativacaoAutomatica[]
 }
 
 model MatriculaTurma {
@@ -226,6 +228,27 @@ model Pagamento {
   editadoEm    DateTime?
   editadoPorId String?
   editadoPor   Usuario?  @relation("PagamentoEditadoPor", fields: [editadoPorId], references: [id])
+}
+
+// Auditoria da inativação automática por atraso: guarda quais cobranças foram
+// canceladas junto, para a coordenação poder reativar e restaurar tudo se a
+// aluna na verdade pagou e só faltou lançar.
+model InativacaoAutomatica {
+  id                      Int       @id @default(autoincrement())
+  matriculaId             Int
+  matricula               Matricula @relation(fields: [matriculaId], references: [id])
+  criadaEm                DateTime  @default(now())
+  mensalidadesEmAtraso    Int
+  valorEmAtraso           Decimal   @db.Decimal(10, 2)
+  mesesEmAtraso           String[]
+  pagamentosCanceladosIds Int[]
+  // Revisão da coordenação: null = ainda não revisada
+  revisadaEm              DateTime?
+  revisadaPorId           String?
+  resultado               String? // REATIVADA | MANTIDA_INATIVA
+  cobrancasRestauradas    Int?
+
+  @@index([matriculaId])
 }
 
 model Produto {
@@ -434,19 +457,22 @@ enum TipoMidia {
 }
 
 model Viagem {
-  id          Int       @id @default(autoincrement())
-  nome        String
-  destino     String?
-  dataSaida   DateTime?
-  dataRetorno DateTime?
-  localSaida  String? // onde o ônibus sai
-  descricao   String?
-  premio      String? // o que ganha quem fizer mais pontos no concurso
-  ativa       Boolean   @default(true)
-  criadoEm    DateTime  @default(now())
+  id            Int       @id @default(autoincrement())
+  nome          String
+  destino       String?
+  dataSaida     DateTime?
+  dataRetorno   DateTime?
+  localSaida    String? // onde o ônibus sai
+  descricao     String?
+  premio        String? // o que ganha quem fizer mais pontos no concurso
+  ativa         Boolean   @default(true)
+  criadoEm      DateTime  @default(now())
   // Código do link mandado no grupo (/v/<codigo>). Quem abre digita o celular
   // e entra só nesta viagem. Trocar o código derruba todos os acessos por link.
-  codigoAcesso String?  @unique
+  codigoAcesso  String?   @unique
+  // Pasta da viagem no Google Drive da ONG, onde ficam os vídeos. Criada no
+  // primeiro envio de vídeo.
+  driveFolderId String?
 
   participantes ViagemParticipante[]
   eventos       ViagemEvento[]
@@ -531,6 +557,9 @@ model ViagemMidia {
   autor         Usuario   @relation(fields: [autorId], references: [id])
   tipo          TipoMidia
   url           String
+  // Vídeo guardado no Google Drive da ONG (em vez do Vercel Blob). A url
+  // então é a página de reprodução do Drive.
+  driveId       String?
   legenda       String?
   nota          Int?
   avaliadaPorId String?
@@ -539,4 +568,16 @@ model ViagemMidia {
 
   @@index([viagemId, criadoEm])
   @@index([viagemId, autorId])
+}
+
+// Conta Google da ONG ligada ao Conecta pra guardar os vídeos das viagens no
+// Drive. Uma só (id = 1). A coordenação conecta pela tela; o refresh token
+// fica aqui pra API pedir acesso ao Drive sem a coordenação entrar de novo.
+model IntegracaoGoogle {
+  id             Int      @id @default(1)
+  email          String
+  refreshToken   String
+  conectadoEm    DateTime @default(now())
+  conectadoPorId String
+  conectadoPor   Usuario  @relation(fields: [conectadoPorId], references: [id])
 }
