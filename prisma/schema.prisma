@@ -124,6 +124,9 @@ model Usuario {
   viagemChecklist   ViagemChecklistMarcado[]
   viagemMidias      ViagemMidia[]
   viagemMidiasNotas ViagemMidia[]            @relation("ViagemMidiaAvaliadaPor")
+
+  desafioCheckIns      DesafioCheckIn[]
+  desafioCheckInsFeitos DesafioCheckIn[] @relation("DesafioCheckInRegistradoPor")
 }
 
 model Projeto {
@@ -580,4 +583,52 @@ model IntegracaoGoogle {
   conectadoEm    DateTime @default(now())
   conectadoPorId String
   conectadoPor   Usuario  @relation(fields: [conectadoPorId], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Campanha "Meu lugar tá guardado" (recesso de dezembro/janeiro): desafio de
+// constância com check-in diário + configuração da campanha pela coordenação.
+// ---------------------------------------------------------------------------
+
+// Configuração única da campanha (id = 1, mesmo padrão de IntegracaoGoogle).
+// Tira do código valores que mudam por campanha (datas, chave Pix, regra de
+// conclusão) sem precisar de deploy pra ajustar.
+model ConfiguracaoCampanha {
+  id Int @id @default(1)
+
+  chavePix     String?
+  pixCopiaCola String?
+
+  desafioInicio            DateTime @db.Date
+  desafioFim               DateTime @db.Date
+  // Quantos check-ins (não precisam ser todos os dias) são necessários pra
+  // completar o desafio e virar elegível à figurinha. Ex.: 18 de 21 dias.
+  desafioMinimoCheckins    Int      @default(18)
+  // Se false, só quem está com a contribuição em dia pode fazer check-in.
+  desafioAbertoATodos      Boolean  @default(true)
+  // Se true, dá pra marcar um dia já passado da cartela (ex.: quem anotou na
+  // cartela de papel e a coordenação lança depois).
+  desafioPermiteRetroativo Boolean  @default(true)
+
+  atualizadoEm DateTime @updatedAt
+}
+
+// Um toque de check-in num dia da cartela do desafio. Quem registra pode ser
+// a própria associada ou, pra quem usa a cartela de papel, a professora/
+// coordenação em nome dela — mesmo padrão de "registradoPorId" opcional já
+// usado em RegistroSaude. "Completou o desafio" não é guardado aqui: é
+// calculado contando quantos check-ins a pessoa tem na janela do desafio.
+model DesafioCheckIn {
+  id        Int      @id @default(autoincrement())
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id])
+  data      DateTime @db.Date
+
+  registradoPorId String?
+  registradoPor   Usuario? @relation("DesafioCheckInRegistradoPor", fields: [registradoPorId], references: [id])
+
+  criadoEm DateTime @default(now())
+
+  @@unique([usuarioId, data])
+  @@index([usuarioId])
 }

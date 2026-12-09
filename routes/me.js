@@ -11,6 +11,7 @@ const {
   meuDependente
 } = require('../controllers/meController')
 const saudeController = require('../controllers/saudeController')
+const desafioRecessoController = require('../controllers/desafioRecessoController')
 
 router.get('/', meusDados)
 router.patch('/foto', atualizarFoto)
@@ -23,5 +24,8 @@ router.get('/relatorio', saudeController.meuRelatorio)
 router.get('/avaliacoes', saudeController.minhasAvaliacoes)
 router.get('/dependentes', meusDependentes)
 router.get('/dependentes/:id', meuDependente)
+router.get('/configuracao-campanha', desafioRecessoController.minhaConfiguracao)
+router.get('/desafio-recesso', desafioRecessoController.meuStatus)
+router.post('/desafio-recesso/checkins', desafioRecessoController.meuCheckin)
 
 module.exports = router

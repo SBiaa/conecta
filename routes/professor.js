@@ -3,6 +3,7 @@ const router = express.Router()
 const professorController = require('../controllers/professorController')
 const saudeController = require('../controllers/saudeController')
 const natacaoController = require('../controllers/natacaoController')
+const desafioRecessoController = require('../controllers/desafioRecessoController')
 
 router.get('/turmas', professorController.minhasTurmas)
 router.get('/turmas/:turmaId/chamada', professorController.obterChamada)
@@ -20,5 +21,8 @@ router.get('/turmas/:turmaId/niveis-natacao', natacaoController.niveisDaTurma)
 router.get('/alunos/:usuarioId/niveis-natacao', natacaoController.listar)
 router.post('/alunos/:usuarioId/niveis-natacao', natacaoController.registrar)
 router.delete('/alunos/:usuarioId/niveis-natacao/:registroId', natacaoController.apagar)
+router.get('/alunas/:usuarioId/desafio-recesso', desafioRecessoController.checkinsDaAluna)
+router.post('/alunas/:usuarioId/desafio-recesso/checkins', desafioRecessoController.registrarCheckinDaAluna)
+router.delete('/alunas/:usuarioId/desafio-recesso/checkins/:data', desafioRecessoController.apagarCheckinDaAluna)
 
 module.exports = router
