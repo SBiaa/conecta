@@ -158,6 +158,39 @@ async function contarCheckins(usuarioId, config) {
   })
 }
 
+// Marca o início do texto: usado só pra achar (e não duplicar) o post que já
+// anunciou essa conquista, não aparece de outro jeito pra quem lê.
+const MARCA_CONQUISTA_DESAFIO = '🎉 Completei o Desafio do Recesso'
+
+// Publica no mural em nome da própria associada quando ela bate o mínimo de
+// check-ins. Roda tanto no check-in dela quanto no que a professora/admin
+// registra por ela — a conquista é dela de qualquer jeito.
+async function anunciarConquistaSeNecessario(usuarioId, config) {
+  try {
+    const jaPostou = await prisma.post.findFirst({
+      where: {
+        autorId: usuarioId,
+        tipo: 'GERAL',
+        conteudo: { startsWith: MARCA_CONQUISTA_DESAFIO },
+        criadoEm: { gte: config.desafioInicio }
+      },
+      select: { id: true }
+    })
+    if (jaPostou) return
+
+    await prisma.post.create({
+      data: {
+        autorId: usuarioId,
+        tipo: 'GERAL',
+        conteudo: `${MARCA_CONQUISTA_DESAFIO} "Meu lugar tá guardado"! 🏅`
+      }
+    })
+  } catch (erro) {
+    // Não deixa o check-in falhar por causa do post no mural.
+    console.error('Falha ao anunciar conquista do desafio no mural:', erro)
+  }
+}
+
 /* ---------- status e check-in da própria associada ---------- */
 
 const meuStatus = async (req, res) => {
@@ -248,7 +281,10 @@ const meuCheckin = async (req, res) => {
     })
 
     const total = await contarCheckins(req.usuario.id, config)
-    res.status(201).json({ ok: true, totalCheckins: total, completou: total >= config.desafioMinimoCheckins })
+    const completou = total >= config.desafioMinimoCheckins
+    if (completou) await anunciarConquistaSeNecessario(req.usuario.id, config)
+
+    res.status(201).json({ ok: true, totalCheckins: total, completou })
   } catch (erro) {
     console.error(erro)
     res.status(500).json({ erro: 'Erro interno do servidor' })
@@ -282,7 +318,10 @@ const registrarCheckinDaAluna = async (req, res) => {
     })
 
     const total = await contarCheckins(usuarioId, config)
-    res.status(201).json({ ok: true, totalCheckins: total, completou: total >= config.desafioMinimoCheckins })
+    const completou = total >= config.desafioMinimoCheckins
+    if (completou) await anunciarConquistaSeNecessario(usuarioId, config)
+
+    res.status(201).json({ ok: true, totalCheckins: total, completou })
   } catch (erro) {
     console.error(erro)
     res.status(500).json({ erro: 'Erro interno do servidor' })
