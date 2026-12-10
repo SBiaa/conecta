@@ -8,12 +8,16 @@ const {
   atualizarFoto,
   removerFoto,
   meusDependentes,
-  meuDependente
+  meuDependente,
+  atualizarEmergencia,
+  minhasConquistas
 } = require('../controllers/meController')
 const saudeController = require('../controllers/saudeController')
 const desafioRecessoController = require('../controllers/desafioRecessoController')
 
 router.get('/', meusDados)
+router.patch('/emergencia', atualizarEmergencia)
+router.get('/conquistas', minhasConquistas)
 router.patch('/foto', atualizarFoto)
 router.delete('/foto', removerFoto)
 router.get('/pagamentos', meusPagamentos)

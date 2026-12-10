@@ -1,5 +1,6 @@
 const prisma = require('../db')
 const { intervaloDoMes } = require('../utils/mes')
+const { CAMPOS_EMERGENCIA } = require('../utils/emergencia')
 
 const LOCAIS_DOR = ['JOELHO', 'LOMBAR', 'CERVICAL', 'OMBRO', 'QUADRIL', 'TORNOZELO', 'PUNHO', 'OUTRO']
 
@@ -513,7 +514,12 @@ const relatorioDaAluna = async (req, res) => {
       return res.status(400).json({ erro: 'O parâmetro "mes" deve estar no formato AAAA-MM' })
     }
 
-    res.json({ aluna, ...relatorio })
+    const emergencia = await prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: CAMPOS_EMERGENCIA
+    })
+
+    res.json({ aluna: { ...aluna, ...emergencia }, ...relatorio })
   } catch (erro) {
     console.error(erro)
     res.status(500).json({ erro: 'Erro interno do servidor' })
@@ -543,7 +549,7 @@ const saudeDaTurma = async (req, res) => {
     const matriculas = await prisma.matricula.findMany({
       where: { turmasVinculadas: { some: { turmaId } }, ativa: true },
       orderBy: { usuario: { nome: 'asc' } },
-      select: { usuario: { select: { id: true, nome: true } } }
+      select: { usuario: { select: { id: true, nome: true, ...CAMPOS_EMERGENCIA } } }
     })
 
     const usuarioIds = matriculas.map((m) => m.usuario.id)
@@ -561,9 +567,12 @@ const saudeDaTurma = async (req, res) => {
       const dela = registros.filter((r) => r.usuarioId === usuario.id)
       const ultimo = dela[0] ?? null
 
+      const { id, nome, ...emergencia } = usuario
+
       return {
-        usuarioId: usuario.id,
-        nome: usuario.nome,
+        usuarioId: id,
+        nome,
+        emergencia,
         registrosNoPeriodo: dela.length,
         ultimoRegistro: ultimo ? serializarRegistro(ultimo) : null
       }

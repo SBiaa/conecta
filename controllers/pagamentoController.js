@@ -1,5 +1,6 @@
 const prisma = require('../db')
 const { planosDoProjeto, projetoDaMatricula } = require('../utils/planos')
+const { hojeBrasil } = require('../utils/hoje')
 
 const SELECT_TURMAS_MATRICULA = {
   usuario: { select: { nome: true } },
@@ -484,4 +485,57 @@ const atrasadosPorAluna = async (req, res) => {
   }
 }
 
-module.exports = { listar, marcarComoPaga, atualizar, desfazerPagamento, gerarMes, gerarParaMatricula, atrasados, atrasadosPorAluna }
+// Cobranças que vencem de hoje até daqui a N dias, para a coordenação mandar o
+// lembrete antes de virar atraso. Criança não tem telefone: vale o responsável.
+const aVencer = async (req, res) => {
+  const dias = Math.min(Math.max(Number(req.query.dias) || 5, 1), 31)
+  const inicio = hojeBrasil()
+  const fim = new Date(inicio.getTime() + (dias + 1) * 24 * 60 * 60 * 1000)
+
+  try {
+    const pagamentos = await prisma.pagamento.findMany({
+      where: { status: 'PENDENTE', vencimento: { gte: inicio, lt: fim }, matricula: { ativa: true } },
+      orderBy: [{ vencimento: 'asc' }, { matricula: { usuario: { nome: 'asc' } } }],
+      select: {
+        id: true,
+        tipo: true,
+        valor: true,
+        vencimento: true,
+        mesReferencia: true,
+        lembreteEnviadoEm: true,
+        matricula: {
+          select: {
+            usuario: {
+              select: {
+                id: true,
+                nome: true,
+                telefone: true,
+                responsavel: { select: { nome: true, telefone: true } }
+              }
+            }
+          }
+        }
+      }
+    })
+    res.json(pagamentos.map(({ matricula, ...p }) => ({ ...p, usuario: matricula.usuario })))
+  } catch (erro) {
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
+const marcarLembrete = async (req, res) => {
+  try {
+    const { lembreteEnviadoEm } = await prisma.pagamento.update({
+      where: { id: Number(req.params.id) },
+      data: { lembreteEnviadoEm: new Date() }
+    })
+    res.json({ lembreteEnviadoEm })
+  } catch (erro) {
+    if (erro.code === 'P2025') return res.status(404).json({ erro: 'Pagamento não encontrado' })
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
+module.exports = { aVencer, marcarLembrete, listar, marcarComoPaga, atualizar, desfazerPagamento, gerarMes, gerarParaMatricula, atrasados, atrasadosPorAluna }

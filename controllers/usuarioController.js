@@ -1,5 +1,6 @@
 const prisma = require('../db')
 const bcrypt = require('bcryptjs')
+const { CAMPOS_EMERGENCIA, dadosDeEmergencia } = require('../utils/emergencia')
 
 const FLORES = [
   'girassol',
@@ -131,8 +132,7 @@ const buscarPorId = async (req, res) => {
         criadoEm: true,
         rg: true,
         dataNascimento: true,
-        tomaMedicamento: true,
-        qualMedicamento: true,
+        ...CAMPOS_EMERGENCIA,
         cep: true,
         logradouro: true,
         numero: true,
@@ -308,6 +308,15 @@ const atualizar = async (req, res) => {
     responsavelId
   } = req.body
 
+  const emergencia = dadosDeEmergencia({
+    contatoEmergenciaNome: req.body.contatoEmergenciaNome,
+    contatoEmergenciaTelefone: req.body.contatoEmergenciaTelefone,
+    contatoEmergenciaParentesco: req.body.contatoEmergenciaParentesco,
+    alergias: req.body.alergias,
+    observacoesSaude: req.body.observacoesSaude
+  })
+  if (emergencia.erro) return res.status(400).json({ erro: emergencia.erro })
+
   try {
     const atual = await prisma.usuario.findUnique({
       where: { id },
@@ -361,7 +370,8 @@ const atualizar = async (req, res) => {
         complemento,
         bairro,
         cidade,
-        uf
+        uf,
+        ...emergencia.dados
       }
     })
 
