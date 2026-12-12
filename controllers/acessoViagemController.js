@@ -1,6 +1,6 @@
 const jwt = require('jsonwebtoken')
 const prisma = require('../db')
-const { linkValido, segundosDeSessao, normalizarCodigo } = require('../lib/acessoViagem')
+const { linkValido, segundosDeSessao, mensagemForaDoAr, normalizarCodigo } = require('../lib/acessoViagem')
 const { chaveCelular, formatarCelular } = require('../lib/celular')
 
 // Freio contra quem tenta adivinhar celulares: 15 erros a cada 15 minutos por
@@ -36,15 +36,16 @@ const comErro = (handler) => async (req, res) => {
 const MSG_LINK_INVALIDO = 'Esse link não está mais valendo. Peça o link novo à coordenação.'
 
 const buscarViagemDoLink = async (codigo) => {
-  if (!codigo) return null
-  const viagem = await prisma.viagem.findUnique({ where: { codigoAcesso: codigo } })
-  return viagem && linkValido(viagem) ? viagem : null
+  const viagem = codigo && await prisma.viagem.findUnique({ where: { codigoAcesso: codigo } })
+  if (!viagem) return { erro: MSG_LINK_INVALIDO }
+  if (!viagem.ativa) return { erro: mensagemForaDoAr(viagem) }
+  return linkValido(viagem) ? { viagem } : { erro: MSG_LINK_INVALIDO }
 }
 
 // O que a tela de entrada mostra antes de pedir o celular.
 const verLink = comErro(async (req, res) => {
-  const viagem = await buscarViagemDoLink(normalizarCodigo(req.params.codigo))
-  if (!viagem) return res.status(404).json({ erro: MSG_LINK_INVALIDO })
+  const { viagem, erro } = await buscarViagemDoLink(normalizarCodigo(req.params.codigo))
+  if (!viagem) return res.status(404).json({ erro })
   res.json({ nome: viagem.nome, destino: viagem.destino, dataSaida: viagem.dataSaida })
 })
 
@@ -58,8 +59,8 @@ const entrar = comErro(async (req, res) => {
     return res.status(429).json({ erro: 'Muitas tentativas. Espere uns minutos e tente de novo.' })
   }
 
-  const viagem = await buscarViagemDoLink(codigo)
-  if (!viagem) return res.status(404).json({ erro: MSG_LINK_INVALIDO })
+  const { viagem, erro } = await buscarViagemDoLink(codigo)
+  if (!viagem) return res.status(404).json({ erro })
 
   const chave = chaveCelular(req.body?.celular)
   if (!chave) return res.status(400).json({ erro: 'Digite o celular com DDD' })

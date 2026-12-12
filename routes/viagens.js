@@ -19,6 +19,7 @@ router.get('/:id/ranking', viagem.ranking)
 // Só coordenação.
 router.post('/', soAdmin, viagem.criar)
 router.put('/:id', soAdmin, viagem.atualizar)
+router.put('/:id/situacao', soAdmin, viagem.mudarSituacao)
 router.delete('/:id', soAdmin, viagem.apagar)
 router.post('/:id/participantes', soAdmin, viagem.adicionarParticipantes)
 router.delete('/:id/participantes/:usuarioId', soAdmin, viagem.removerParticipante)
