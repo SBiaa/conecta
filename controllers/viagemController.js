@@ -1,7 +1,7 @@
 const prisma = require('../db')
 const { generateClientTokenFromReadWriteToken } = require('@vercel/blob/client')
 const { del } = require('@vercel/blob')
-const { gerarCodigo, linkValido, acessoValidoAte } = require('../lib/acessoViagem')
+const { gerarCodigo, linkValido, acessoValidoAte, mensagemForaDoAr } = require('../lib/acessoViagem')
 const { chaveCelular, formatarCelular } = require('../lib/celular')
 const drive = require('../lib/googleDrive')
 
@@ -67,7 +67,11 @@ const carregarViagem = async (req, res) => {
     return null
   }
   if (!viagem) {
-    res.status(404).json({ erro: 'Viagem não encontrada' })
+    // Quem foi na viagem e abre a tela antiga recebe o motivo, não um "não existe".
+    const foraDoAr = await prisma.viagem.findFirst({
+      where: { id: viagemId, ativa: false, participantes: { some: { usuarioId: req.usuario.id } } }
+    })
+    res.status(404).json({ erro: foraDoAr ? mensagemForaDoAr(foraDoAr) : 'Viagem não encontrada' })
     return null
   }
   return viagem
@@ -517,6 +521,17 @@ const atualizar = comErro(async (req, res) => {
   res.json(atualizada)
 })
 
+// Liga e desliga a viagem sem mexer nos outros dados. Desligada, some do
+// celular de quem foi e o link do grupo para; fotos e notas ficam guardadas.
+const mudarSituacao = comErro(async (req, res) => {
+  const viagem = await carregarViagem(req, res)
+  if (!viagem) return
+
+  if (typeof req.body?.ativa !== 'boolean') return res.status(400).json({ erro: 'Situação inválida' })
+  const atualizada = await prisma.viagem.update({ where: { id: viagem.id }, data: { ativa: req.body.ativa } })
+  res.json({ id: atualizada.id, ativa: atualizada.ativa })
+})
+
 // Apagar só sem fotos/vídeos — senão o conteúdo da viagem se perderia. Pra
 // tirar do ar, a coordenação desativa.
 const apagar = comErro(async (req, res) => {
@@ -525,7 +540,7 @@ const apagar = comErro(async (req, res) => {
 
   const midias = await prisma.viagemMidia.count({ where: { viagemId: viagem.id } })
   if (midias > 0) {
-    return res.status(409).json({ erro: 'Essa viagem já tem fotos e vídeos. Desative em vez de apagar.' })
+    return res.status(409).json({ erro: 'Essa viagem já tem fotos e vídeos. Encerre ou desative em vez de apagar.' })
   }
   await prisma.viagem.delete({ where: { id: viagem.id } })
   res.json({ ok: true })
@@ -864,6 +879,7 @@ module.exports = {
   ranking,
   criar,
   atualizar,
+  mudarSituacao,
   apagar,
   adicionarParticipantes,
   removerParticipante,
