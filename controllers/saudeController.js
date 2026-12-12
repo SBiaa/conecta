@@ -1,5 +1,6 @@
 const prisma = require('../db')
 const { intervaloDoMes } = require('../utils/mes')
+const { CAMPOS_EMERGENCIA } = require('../utils/emergencia')
 
 const LOCAIS_DOR = ['JOELHO', 'LOMBAR', 'CERVICAL', 'OMBRO', 'QUADRIL', 'TORNOZELO', 'PUNHO', 'OUTRO']
 
@@ -399,9 +400,48 @@ const meusRegistros = async (req, res) => {
   }
 }
 
-// A associada não registra mais o próprio check-in — quem lança é a
-// professora da turma dela (ou a coordenação), na balança, igual já
-// acontecia com a avaliação de fita métrica. Ela só lê o resultado.
+// A associada conta como está HOJE (disposição, dor, onde dói, um recado).
+// Peso e dados da balança continuam sendo da professora: aqui só se mexe nos
+// campos que ela mesma informa, e o que a professora já lançou no dia fica
+// como está. Só vale pra hoje — ontem ela não tem como lembrar com precisão
+// e o "registro do dia" perderia o sentido.
+const registrarMeuDia = async (req, res) => {
+  const usuarioId = req.usuario.id
+  const { disposicao, nivelDor, locaisDor, observacao } = req.body ?? {}
+
+  const { dados, erro: erroValidacao } = validarRegistro({ disposicao, nivelDor, locaisDor, observacao })
+  if (erroValidacao) return res.status(400).json({ erro: erroValidacao })
+
+  const campos = {}
+  if (dados.disposicao !== null) campos.disposicao = dados.disposicao
+  if (dados.nivelDor !== null) {
+    campos.nivelDor = dados.nivelDor
+    // Sem dor, não há onde doer: limpa a lista pra não sobrar o de outro dia.
+    campos.locaisDor = dados.nivelDor === 0 ? [] : dados.locaisDor
+  }
+  if (dados.observacao !== null) campos.observacao = dados.observacao
+
+  if (Object.keys(campos).length === 0) {
+    return res.status(400).json({ erro: 'Conte pelo menos como você está hoje' })
+  }
+
+  try {
+    const registro = await prisma.registroSaude.upsert({
+      where: { usuarioId_data: { usuarioId, data: dados.data } },
+      create: { usuarioId, registradoPorId: usuarioId, data: dados.data, locaisDor: [], ...campos },
+      update: campos,
+      ...REGISTRO_COM_AUTOR
+    })
+
+    res.status(201).json(serializarRegistro(registro))
+  } catch (erro) {
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
+// Registro feito pela professora da turma (ou pela coordenação), na balança,
+// igual já acontece com a avaliação de fita métrica.
 const registrarRegistro = async (req, res) => {
   const usuarioId = req.params.usuarioId ?? req.params.id
 
@@ -513,7 +553,12 @@ const relatorioDaAluna = async (req, res) => {
       return res.status(400).json({ erro: 'O parâmetro "mes" deve estar no formato AAAA-MM' })
     }
 
-    res.json({ aluna, ...relatorio })
+    const emergencia = await prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: CAMPOS_EMERGENCIA
+    })
+
+    res.json({ aluna: { ...aluna, ...emergencia }, ...relatorio })
   } catch (erro) {
     console.error(erro)
     res.status(500).json({ erro: 'Erro interno do servidor' })
@@ -543,7 +588,7 @@ const saudeDaTurma = async (req, res) => {
     const matriculas = await prisma.matricula.findMany({
       where: { turmasVinculadas: { some: { turmaId } }, ativa: true },
       orderBy: { usuario: { nome: 'asc' } },
-      select: { usuario: { select: { id: true, nome: true } } }
+      select: { usuario: { select: { id: true, nome: true, ...CAMPOS_EMERGENCIA } } }
     })
 
     const usuarioIds = matriculas.map((m) => m.usuario.id)
@@ -561,9 +606,12 @@ const saudeDaTurma = async (req, res) => {
       const dela = registros.filter((r) => r.usuarioId === usuario.id)
       const ultimo = dela[0] ?? null
 
+      const { id, nome, ...emergencia } = usuario
+
       return {
-        usuarioId: usuario.id,
-        nome: usuario.nome,
+        usuarioId: id,
+        nome,
+        emergencia,
         registrosNoPeriodo: dela.length,
         ultimoRegistro: ultimo ? serializarRegistro(ultimo) : null
       }
@@ -722,6 +770,7 @@ const minhasAvaliacoes = async (req, res) => {
 
 module.exports = {
   meusRegistros,
+  registrarMeuDia,
   registrarRegistro,
   apagarRegistroDaAluna,
   meuRelatorio,

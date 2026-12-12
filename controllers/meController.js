@@ -1,5 +1,7 @@
 const prisma = require('../db')
 const { historicoDeNivel } = require('./natacaoController')
+const { CAMPOS_EMERGENCIA, dadosDeEmergencia } = require('../utils/emergencia')
+const { calcularConstancia } = require('../lib/constancia')
 
 const meusDados = async (req, res) => {
   const usuarioId = req.usuario.id
@@ -23,7 +25,8 @@ const meusDados = async (req, res) => {
         complemento: true,
         bairro: true,
         cidade: true,
-        uf: true
+        uf: true,
+        ...CAMPOS_EMERGENCIA
       }
     })
 
@@ -101,6 +104,7 @@ async function matriculasDe(usuarioId) {
                 id: true,
                 nome: true,
                 horario: true,
+                local: true,
                 dias: true,
                 projeto: { select: { id: true, nome: true } }
               }
@@ -257,6 +261,37 @@ const meuDependente = async (req, res) => {
   }
 }
 
+// Contato de emergência e saúde: a própria pessoa mantém em dia.
+const atualizarEmergencia = async (req, res) => {
+  const { dados, erro: invalido } = dadosDeEmergencia(req.body)
+  if (invalido) return res.status(400).json({ erro: invalido })
+
+  try {
+    const usuario = await prisma.usuario.update({
+      where: { id: req.usuario.id },
+      data: dados,
+      select: CAMPOS_EMERGENCIA
+    })
+    res.json(usuario)
+  } catch (erro) {
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
+const minhasConquistas = async (req, res) => {
+  try {
+    const presencas = await prisma.presenca.findMany({
+      where: { matricula: { usuarioId: req.usuario.id } },
+      select: { data: true, presente: true }
+    })
+    res.json(calcularConstancia(presencas))
+  } catch (erro) {
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
 // O navegador já redimensiona a imagem antes de enviar; isso aqui é só o
 // cinto de segurança contra um cliente que não passou por essa etapa.
 const FORMATO_FOTO = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+=*$/
@@ -305,5 +340,7 @@ module.exports = {
   atualizarFoto,
   removerFoto,
   meusDependentes,
-  meuDependente
+  meuDependente,
+  atualizarEmergencia,
+  minhasConquistas
 }

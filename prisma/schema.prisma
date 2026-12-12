@@ -127,6 +127,17 @@ model Usuario {
 
   desafioCheckIns      DesafioCheckIn[]
   desafioCheckInsFeitos DesafioCheckIn[] @relation("DesafioCheckInRegistradoPor")
+
+  // Para a professora e a coordenação socorrerem na piscina. Preenchido pela
+  // própria associada no Perfil ou pela coordenação.
+  contatoEmergenciaNome       String?
+  contatoEmergenciaTelefone   String?
+  contatoEmergenciaParentesco String?
+  alergias                    String?
+  observacoesSaude            String?
+
+  avisosPublicados  AvisoAula[]
+  eventosInscritos  EventoInscricao[]
 }
 
 model Projeto {
@@ -141,6 +152,7 @@ model Projeto {
 
   turmas Turma[]
   posts  Post[]
+  avisos AvisoAula[]
 }
 
 model Turma {
@@ -153,11 +165,13 @@ model Turma {
   matriculaTurmas MatriculaTurma[]
   dias            DiaSemana[]
   horario         String?
+  local           String?
 
   professorId String?
   professor   Usuario?   @relation("TurmaProfessor", fields: [professorId], references: [id])
   presencas   Presenca[]
   posts       Post[]
+  avisos      AvisoAula[]
 }
 
 enum DiaSemana {
@@ -229,6 +243,8 @@ model Pagamento {
   // só o registro da última correção. Setados manualmente (não @updatedAt)
   // pra não disparar em toda escrita, como marcarComoPaga.
   editadoEm    DateTime?
+  // Quando a coordenação mandou o lembrete de vencimento pelo WhatsApp.
+  lembreteEnviadoEm DateTime?
   editadoPorId String?
   editadoPor   Usuario?  @relation("PagamentoEditadoPor", fields: [editadoPorId], references: [id])
 }
@@ -631,4 +647,57 @@ model DesafioCheckIn {
 
   @@unique([usuarioId, data])
   @@index([usuarioId])
+}
+
+// Aviso de aula cancelada, feriado ou recado da coordenação. Aparece no Início
+// até o fim de "dataFim". Sem projeto e sem turma = vale para todo mundo.
+model AvisoAula {
+  id         Int      @id @default(autoincrement())
+  titulo     String
+  texto      String?
+  dataInicio DateTime @db.Date
+  dataFim    DateTime @db.Date
+  projetoId  Int?
+  projeto    Projeto? @relation(fields: [projetoId], references: [id], onDelete: Cascade)
+  turmaId    Int?
+  turma      Turma?   @relation(fields: [turmaId], references: [id], onDelete: Cascade)
+  autorId    String
+  autor      Usuario  @relation(fields: [autorId], references: [id])
+  criadoEm   DateTime @default(now())
+
+  @@index([dataFim])
+}
+
+// Festa, passeio, palestra: a associada diz "vou participar".
+model Evento {
+  id        Int      @id @default(autoincrement())
+  titulo    String
+  descricao String?
+  local     String?
+  inicio    DateTime
+  vagas     Int? // null = sem limite
+  criadoEm  DateTime @default(now())
+
+  inscricoes EventoInscricao[]
+
+  @@index([inicio])
+}
+
+model EventoInscricao {
+  id        Int      @id @default(autoincrement())
+  eventoId  Int
+  evento    Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  criadoEm  DateTime @default(now())
+
+  @@unique([eventoId, usuarioId])
+  @@index([usuarioId])
+}
+
+// Marca o que o sistema já publicou sozinho no mural (ex.: aniversário do
+// dia), para não repetir — nem voltar se alguém apagar o post.
+model PublicacaoAutomatica {
+  chave    String   @id
+  criadaEm DateTime @default(now())
 }

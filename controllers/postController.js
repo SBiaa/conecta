@@ -1,4 +1,5 @@
 const prisma = require('../db')
+const { aniversariantesDoMes, publicarAniversariosDeHoje } = require('../lib/aniversarios')
 
 const TIPOS_VALIDOS = ['GERAL', 'PROJETO', 'TURMA']
 const TIPOS_REACAO = ['CURTIR', 'AMEI', 'FORCA', 'PARABENS']
@@ -150,8 +151,22 @@ const criar = async (req, res) => {
   }
 }
 
+const aniversariantes = async (req, res) => {
+  try {
+    res.json(await aniversariantesDoMes())
+  } catch (erro) {
+    console.error(erro)
+    res.status(500).json({ erro: 'Erro interno do servidor' })
+  }
+}
+
 const feed = async (req, res) => {
   try {
+    // Falha aqui não pode derrubar o mural.
+    await aniversariantesDoMes()
+      .then(publicarAniversariosDeHoje)
+      .catch((erro) => console.error('Aniversários do dia:', erro))
+
     const where = await filtroVisibilidade(req.usuario)
 
     const limite = req.query.limit ? Number(req.query.limit) : undefined
@@ -381,6 +396,7 @@ const apagarComentario = async (req, res) => {
 module.exports = {
   criar,
   feed,
+  aniversariantes,
   apagar,
   reagir,
   removerReacao,

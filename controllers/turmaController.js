@@ -54,7 +54,7 @@ const buscarPorId = async (req, res) => {
 }
 
 const criar = async (req, res) => {
-  const { nome, projetoId, dias, horario, professorId } = req.body
+  const { nome, projetoId, dias, horario, local, professorId } = req.body
 
   if (!nome || nome.trim() === '') {
     return res.status(400).json({ erro: 'O campo "nome" é obrigatório' })
@@ -71,6 +71,7 @@ const criar = async (req, res) => {
         projetoId: Number(projetoId),
         dias: dias || [],
         horario,
+        local: local ? String(local).trim() || null : null,
         professorId: professorId || undefined
       }
     })
@@ -83,7 +84,7 @@ const criar = async (req, res) => {
 
 const atualizar = async (req, res) => {
   const { id } = req.params
-  const { nome, dias, horario, professorId, projetoId } = req.body
+  const { nome, dias, horario, local, professorId, projetoId } = req.body
 
   try {
     const turma = await prisma.turma.update({
@@ -92,6 +93,7 @@ const atualizar = async (req, res) => {
         nome,
         dias,
         horario,
+        ...(local !== undefined ? { local: String(local ?? '').trim() || null } : {}),
         ...(projetoId !== undefined ? { projetoId: Number(projetoId) } : {}),
         ...(professorId !== undefined ? { professorId: professorId || null } : {})
       }
