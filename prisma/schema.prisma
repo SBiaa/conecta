@@ -668,6 +668,14 @@ model AvisoAula {
   @@index([dataFim])
 }
 
+// Feriado ou dia de recesso em que, excepcionalmente, TEM aula. A regra do
+// calendário (lib/calendario.js) é "feriado e recesso = sem aula"; a
+// coordenação libera o dia na Agenda e ele volta a contar como dia normal.
+model DiaComAula {
+  data     DateTime @id @db.Date
+  criadoEm DateTime @default(now())
+}
+
 // Festa, passeio, palestra: a associada diz "vou participar".
 model Evento {
   id        Int      @id @default(autoincrement())
