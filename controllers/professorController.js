@@ -1,4 +1,7 @@
 const prisma = require('../db')
+const { hojeBrasilISO } = require('../utils/hoje')
+const { motivoSemAula } = require('../lib/calendario')
+const { diasLiberados } = require('./calendarioController')
 
 const DIA_SEMANA_POR_INDICE = ['DOMINGO', 'SEGUNDA', 'TERCA', 'QUARTA', 'QUINTA', 'SEXTA', 'SABADO']
 
@@ -27,10 +30,16 @@ const minhasTurmas = async (req, res) => {
       }
     })
 
+    // Feriado e recesso: não tem aula (nem chamada), a não ser que a
+    // coordenação tenha liberado o dia.
+    const hojeISO = hojeBrasilISO()
+    const semAulaHoje = motivoSemAula(hojeISO, await diasLiberados(hojeISO, hojeISO))
+
     const resultado = turmas.map(({ matriculaTurmas, presencas, ...turma }) => ({
       ...turma,
       totalAlunas: matriculaTurmas.length,
-      temAulaHoje: turma.dias.includes(diaHoje),
+      temAulaHoje: turma.dias.includes(diaHoje) && !semAulaHoje,
+      semAulaHoje,
       chamadaFeitaHoje: presencas.length > 0
     }))
 
