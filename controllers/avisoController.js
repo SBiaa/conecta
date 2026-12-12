@@ -1,5 +1,6 @@
 const prisma = require('../db')
 const { hojeBrasil } = require('../utils/hoje')
+const { filtroAlcance } = require('../lib/alcance')
 
 const SELECT_AVISO = {
   id: true,
@@ -17,43 +18,10 @@ const serializar = (aviso) => ({
   dataFim: aviso.dataFim.toISOString().slice(0, 10)
 })
 
-// Turmas que interessam a quem está logada: as dela, as que ela dá aula e as
-// dos filhos (a mãe precisa saber que a natação foi cancelada).
-async function turmasDe(usuarioId) {
-  return prisma.turma.findMany({
-    where: {
-      OR: [
-        { professorId: usuarioId },
-        {
-          matriculaTurmas: {
-            some: {
-              matricula: {
-                ativa: true,
-                usuario: { OR: [{ id: usuarioId }, { responsavelId: usuarioId }] }
-              }
-            }
-          }
-        }
-      ]
-    },
-    select: { id: true, projetoId: true }
-  })
-}
-
 // Avisos que ainda valem. A coordenação vê todos.
 const listar = async (req, res) => {
   try {
-    let alcance = {}
-    if (req.usuario.papel !== 'ADMIN') {
-      const turmas = await turmasDe(req.usuario.id)
-      alcance = {
-        OR: [
-          { projetoId: null, turmaId: null },
-          { turmaId: { in: turmas.map((t) => t.id) } },
-          { turmaId: null, projetoId: { in: turmas.map((t) => t.projetoId) } }
-        ]
-      }
-    }
+    const alcance = req.usuario.papel === 'ADMIN' ? {} : await filtroAlcance(req.usuario.id)
     const avisos = await prisma.avisoAula.findMany({
       where: { dataFim: { gte: hojeBrasil() }, ...alcance },
       orderBy: [{ dataInicio: 'asc' }, { id: 'asc' }],
