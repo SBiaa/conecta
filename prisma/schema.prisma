@@ -138,6 +138,7 @@ model Usuario {
 
   avisosPublicados  AvisoAula[]
   eventosInscritos  EventoInscricao[]
+  enquetesRespondidas EnqueteParticipacao[]
 }
 
 model Projeto {
@@ -153,6 +154,7 @@ model Projeto {
   turmas Turma[]
   posts  Post[]
   avisos AvisoAula[]
+  enquetes Enquete[]
 }
 
 model Turma {
@@ -172,6 +174,7 @@ model Turma {
   presencas   Presenca[]
   posts       Post[]
   avisos      AvisoAula[]
+  enquetes    Enquete[]
 }
 
 enum DiaSemana {
@@ -708,4 +711,84 @@ model EventoInscricao {
 model PublicacaoAutomatica {
   chave    String   @id
   criadaEm DateTime @default(now())
+}
+
+// Enquete (opinião, sem certo nem errado) e quiz (tem resposta certa) são a
+// mesma coisa por dentro: perguntas com opções. Cada pessoa responde uma vez.
+enum TipoEnquete {
+  ENQUETE
+  QUIZ
+}
+
+model Enquete {
+  id          Int         @id @default(autoincrement())
+  tipo        TipoEnquete
+  titulo      String
+  descricao   String?
+  // Secreta: a API nunca devolve quem respondeu o quê, nem para a coordenação.
+  // Escolhida ao criar e não muda depois, porque a pessoa responde confiando.
+  secreta     Boolean     @default(false)
+  encerraEm   DateTime?   @db.Date // último dia para responder; null = sem prazo
+  encerradaEm DateTime? // encerrada na mão pela coordenação
+  projetoId   Int?
+  projeto     Projeto?    @relation(fields: [projetoId], references: [id], onDelete: Cascade)
+  turmaId     Int?
+  turma       Turma?      @relation(fields: [turmaId], references: [id], onDelete: Cascade)
+  criadoEm    DateTime    @default(now())
+
+  perguntas     EnquetePergunta[]
+  participacoes EnqueteParticipacao[]
+}
+
+model EnquetePergunta {
+  id         Int     @id @default(autoincrement())
+  enqueteId  Int
+  enquete    Enquete @relation(fields: [enqueteId], references: [id], onDelete: Cascade)
+  ordem      Int
+  texto      String
+  explicacao String? // só no quiz: aparece depois que a pessoa responde
+
+  opcoes    EnqueteOpcao[]
+  respostas EnqueteResposta[]
+
+  @@index([enqueteId])
+}
+
+model EnqueteOpcao {
+  id         Int             @id @default(autoincrement())
+  perguntaId Int
+  pergunta   EnquetePergunta @relation(fields: [perguntaId], references: [id], onDelete: Cascade)
+  ordem      Int
+  texto      String
+  correta    Boolean         @default(false) // só no quiz
+
+  respostas EnqueteResposta[]
+
+  @@index([perguntaId])
+}
+
+model EnqueteParticipacao {
+  id        Int      @id @default(autoincrement())
+  enqueteId Int
+  enquete   Enquete  @relation(fields: [enqueteId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  criadoEm  DateTime @default(now())
+
+  respostas EnqueteResposta[]
+
+  @@unique([enqueteId, usuarioId])
+  @@index([usuarioId])
+}
+
+model EnqueteResposta {
+  participacaoId Int
+  participacao   EnqueteParticipacao @relation(fields: [participacaoId], references: [id], onDelete: Cascade)
+  perguntaId     Int
+  pergunta       EnquetePergunta     @relation(fields: [perguntaId], references: [id], onDelete: Cascade)
+  opcaoId        Int
+  opcao          EnqueteOpcao        @relation(fields: [opcaoId], references: [id], onDelete: Cascade)
+
+  @@id([participacaoId, perguntaId])
+  @@index([opcaoId])
 }
